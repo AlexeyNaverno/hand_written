@@ -77,7 +77,7 @@ export function smoothPoints(pts: Point[]): Point[] {
  * Автоматические точки входа/выхода.
  *
  * Русские буквы пишутся слитно, поэтому для них работает прежняя система:
- * вход — начало штриха, выход — конец, handle — на 15% и 85% пути. Соединительная
+ * вход — начало штриха, выход — конец, handle — на 10% и 90% пути. Соединительная
  * кривая продолжает сам штрих.
  *
  * Английские буквы, цифры и знаки пишутся раздельно: их точки — только
@@ -89,8 +89,8 @@ export function autoDetectAnchors(path: Point[], char = ''): Anchors | null {
   if (path.length < 4) return null;
 
   if (/[а-яё]/i.test(char)) {
-    const entryHandleIdx = Math.min(Math.floor(path.length * 0.15), path.length - 1);
-    const exitHandleIdx = Math.max(Math.floor(path.length * 0.85), 0);
+    const entryHandleIdx = Math.min(Math.floor(path.length * 0.1), path.length - 1);
+    const exitHandleIdx = Math.max(Math.floor(path.length * 0.9), 0);
     return {
       entry: { main: { ...path[0] }, handle: { ...path[entryHandleIdx] } },
       exit: { main: { ...path[path.length - 1] }, handle: { ...path[exitHandleIdx] } },

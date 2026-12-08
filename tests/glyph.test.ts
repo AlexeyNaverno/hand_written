@@ -66,9 +66,9 @@ describe('glyph processing (same principles as the HTML editor)', () => {
     const path = line(101).map((p) => ({ x: p.x + 200, y: p.y }));
     const a = autoDetectAnchors(path, 'а')!;
     expect(a.entry.main).toEqual(path[0]);
-    expect(a.entry.handle).toEqual(path[15]);
+    expect(a.entry.handle).toEqual(path[10]);
     expect(a.exit.main).toEqual(path[100]);
-    expect(a.exit.handle).toEqual(path[85]);
+    expect(a.exit.handle).toEqual(path[90]);
     const upper = autoDetectAnchors(path, 'Б')!;
     expect(upper.entry.main).toEqual(path[0]);
     expect(upper.exit.main).toEqual(path[100]);
@@ -170,7 +170,13 @@ describe('queue and export', () => {
     const jsons = entries.filter((e) => e.name.startsWith('symbols/'));
     expect(jsons.length).toBe(20);
     expect(entries.some((e) => e.name === 'manifest.json')).toBe(true);
-    expect(entries.some((e) => e.name === 'README.txt')).toBe(true);
+    const readmeEntry = entries.find((e) => e.name === 'README.txt')!;
+    expect(readmeEntry).toBeTruthy();
+    const readmeText = new TextDecoder().decode(readmeEntry.data);
+    // документация в архиве должна честно говорить об отсутствии OCR и текущих точках
+    expect(readmeText).toContain('не содержит OCR');
+    expect(readmeText).toContain('10% и 90%');
+    expect(readmeText).toContain('baselineY=400');
     for (const e of jsons) {
       const stem = e.name.slice('symbols/'.length, -'.json'.length);
       const parsed = parseStem(stem);
