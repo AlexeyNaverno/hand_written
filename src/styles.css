@@ -588,3 +588,72 @@ button.big {
     max-height: none;
   }
 }
+
+/* --- импорт и очистка пакета глифов --- */
+.library-card {
+  align-items: stretch;
+  text-align: left;
+}
+
+.library-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #444;
+  border-radius: 8px;
+  background: #262626;
+}
+
+.library-section h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.library-section .hint {
+  text-align: left;
+  line-height: 1.45;
+}
+
+.library-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.library-message {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #1e3b2c;
+  color: #b8f0cd;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.hidden-file-input {
+  display: none;
+}
+
+.variant-clear-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.variant-clear-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid #3b3b3b;
+  font-size: 14px;
+}
+
+@media (max-width: 520px) {
+  .variant-clear-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

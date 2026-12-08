@@ -3,15 +3,17 @@ import { ALL_CHARS, GROUPS, fileStem } from './core/charset';
 import { batchSlots, buildQueue, fieldMm, mmToPx, slotId, type GlyphData, type Slot } from './core/glyph';
 import { clearAllData, emptyState, loadState, saveState, saveStateNow, type AppState, type Settings } from './core/store';
 import { buildZip, completeness } from './core/zip';
+import { parseGlyphImport } from './core/glyphImport';
 import { saveFile } from './platform';
 import { CellCanvas } from './components/CellCanvas';
 import { AnchorEditor } from './components/AnchorEditor';
 import { SettingsPanel } from './components/SettingsPanel';
 import { ProgressPanel } from './components/ProgressPanel';
 import { SheetTab } from './components/SheetTab';
+import { LibraryPanel } from './components/LibraryPanel';
 import type { SheetSettings } from './core/sheet';
 
-type View = 'write' | 'settings' | 'progress';
+type View = 'write' | 'settings' | 'progress' | 'library';
 type Tab = 'write' | 'sheet';
 
 const groupOf = (ch: string) => {
@@ -27,6 +29,8 @@ export function App() {
   const [editorSlot, setEditorSlot] = useState<Slot | null>(null);
   const [status, setStatus] = useState('Нарисуйте букву одним штрихом: низ буквы — на нижней линии центральной клетки');
   const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [libraryMessage, setLibraryMessage] = useState('');
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -79,6 +83,61 @@ export function App() {
     for (const slot of slots) delete glyphs[slotId(slot.char, slot.variant)];
     commit({ ...s, glyphs });
     setStatus('Все клетки на экране очищены');
+  };
+
+  const onImportFiles = async (files: File[]) => {
+    setImporting(true);
+    setLibraryMessage('Читаю выбранные JSON-файлы…');
+    try {
+      const current = stateRef.current;
+      const result = await parseGlyphImport(files, current.settings.variants);
+      const entries = Object.entries(result.glyphs);
+      if (!entries.length) {
+        const details = result.issues.slice(0, 2).map((issue) => issue.reason).join(' ');
+        const message = `Не найдено подходящих глифов.${details ? ` ${details}` : ''}`;
+        setStatus(message);
+        setLibraryMessage(message);
+        return;
+      }
+
+      const replaced = entries.filter(([key]) => Boolean(stateRef.current.glyphs[key])).length;
+      if (replaced && !window.confirm(`Будет импортировано ${entries.length} глифов; ${replaced} существующих слотов будут заменены. Продолжить?`)) {
+        setStatus('Импорт отменён; существующие данные не изменены.');
+        setLibraryMessage('Импорт отменён; существующие данные не изменены.');
+        return;
+      }
+
+      const latest = stateRef.current;
+      const next: AppState = { ...latest, glyphs: { ...latest.glyphs, ...result.glyphs } };
+      commit(next);
+      await saveStateNow(next);
+      const skipped = result.issues.length;
+      const message = `Импортировано ${entries.length} глифов${replaced ? `, заменено ${replaced}` : ''}${skipped ? `; пропущено файлов: ${skipped}` : ''}.`;
+      setStatus(message);
+      setLibraryMessage(message);
+    } catch (err) {
+      const message = `Ошибка импорта: ${err instanceof Error ? err.message : String(err)}`;
+      setStatus(message);
+      setLibraryMessage(message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const onClearVariant = async (variant: number) => {
+    const s = stateRef.current;
+    const keys = ALL_CHARS.map((char) => slotId(char, variant));
+    const filled = keys.filter((key) => Boolean(s.glyphs[key]));
+    if (!filled.length) return;
+    if (!window.confirm(`Удалить ${filled.length} глифов варианта ${variant} для всех символов? Остальные варианты останутся.`)) return;
+    const glyphs = { ...s.glyphs };
+    for (const key of keys) delete glyphs[key];
+    const next = { ...s, glyphs };
+    commit(next);
+    await saveStateNow(next);
+    const message = `Вариант ${variant} очищен: удалено ${filled.length} глифов.`;
+    setStatus(message);
+    setLibraryMessage(message);
   };
 
   const onNext = () => {
@@ -184,6 +243,7 @@ export function App() {
         </nav>
         <div className="topbar-actions">
           <button onClick={() => setView('progress')}>Обзор</button>
+          <button onClick={() => { setLibraryMessage(''); setView('library'); }}>Импорт / варианты</button>
           <button onClick={() => setView('settings')}>⚙</button>
           <button
             className="primary"
@@ -275,6 +335,17 @@ export function App() {
           completeness={done}
           variants={state.settings.variants}
           onJump={onJump}
+          onClose={() => setView('write')}
+        />
+      )}
+      {view === 'library' && (
+        <LibraryPanel
+          glyphs={state.glyphs}
+          variants={state.settings.variants}
+          importing={importing}
+          message={libraryMessage}
+          onImportFiles={(files) => void onImportFiles(files)}
+          onClearVariant={(variant) => void onClearVariant(variant)}
           onClose={() => setView('write')}
         />
       )}
