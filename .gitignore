@@ -4,3 +4,8 @@ android/
 *.log
 .DS_Store
 local/
+
+# Python-окружение и кэши инструментов OCR
+.venv/
+__pycache__/
+*.pyc
