@@ -87,10 +87,13 @@ jobs:
           name: "${{ startsWith(github.ref, 'refs/tags/v') && format('Почерк — буквы {0}', github.ref_name) || 'Почерк — буквы: последняя сборка' }}"
           prerelease: true
           make_latest: false
-          files: pocherk.apk
+          files: |
+            pocherk.apk
+            tests/fixtures/russian_handwritings_json.zip
           body: |
             Версия ${{ steps.android-config.outputs.versionName }} (versionCode ${{ steps.android-config.outputs.versionCode }}), коммит ${{ github.sha }}.
             Подпись: ${{ steps.android-config.outputs.signing == 'common' && 'общий ключ проекта — APK ставится обновлением поверх предыдущих версий' || 'личный keystore из секретов' }}.
+            Также приложен архив данных русских рукописей Russian Tracked Handwritings (авторы исходного набора — Dmitriy Yacenko и Konstantin Smirnov).
       - name: Publish tagged APK if signing key is missing
         if: ${{ steps.android-config.outputs.signed != 'true' && startsWith(github.ref, 'refs/tags/v') }}
         uses: softprops/action-gh-release@v2
@@ -99,9 +102,12 @@ jobs:
           name: "${{ format('Почерк — буквы {0} (debug-подпись)', github.ref_name) }}"
           prerelease: true
           make_latest: false
-          files: pocherk.apk
+          files: |
+            pocherk.apk
+            tests/fixtures/russian_handwritings_json.zip
           body: |
             Версия ${{ steps.android-config.outputs.versionName }} (versionCode ${{ steps.android-config.outputs.versionCode }}), коммит ${{ github.sha }}.
+            Также приложен архив данных русских рукописей Russian Tracked Handwritings (авторы исходного набора — Dmitriy Yacenko и Konstantin Smirnov).
             Постоянный ключ не найден: APK подписан временным debug-ключом GitHub Actions.
             Такая сборка НЕ обновляется поверх APK с другим сертификатом — потребуется переустановка с потерей данных.
             Проверьте наличие android-signing/pocherk.p12 или секретов ANDROID_* (см. README).
