@@ -15,7 +15,6 @@ import csv
 import json
 import math
 import re
-import struct
 from pathlib import Path
 from typing import Iterable
 
@@ -30,7 +29,9 @@ ANCHOR_OFFSET = CANVAS_W * 0.04
 # Source scanner.py draws the lowercase writing band at these Y coordinates.
 SOURCE_BASELINE_Y = 200
 SOURCE_TOPLINE_Y = 250
-SOURCE_DEFAULT_WIDTH = 640
+SOURCE_X_MIN = 80
+SOURCE_X_MAX = 560
+MAX_GLYPH_WIDTH = CANVAS_W * 0.8
 
 CYRILLIC = set("абвгдеёжзийклмнопрстуфхцчшщъыьэюя")
 SUPPORTED_CHARS = CYRILLIC | {c.upper() for c in CYRILLIC} | set("0123456789")
@@ -82,21 +83,6 @@ def file_stem(char: str, variant: int) -> str:
     return f"{char}_{variant}"
 
 
-def source_window_width(sample_file: Path) -> int:
-    """Use the paired PNG's actual width; fall back to scanner.py's 640 px."""
-    png = sample_file.with_name(sample_file.name + ".png")
-    try:
-        with png.open("rb") as stream:
-            header = stream.read(24)
-        if header[:8] == b"\x89PNG\r\n\x1a\n" and len(header) >= 24:
-            width, _height = struct.unpack(">II", header[16:24])
-            if width:
-                return width
-    except OSError:
-        pass
-    return SOURCE_DEFAULT_WIDTH
-
-
 def read_source_points(path: Path) -> list[tuple[float, float]]:
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.reader(stream))
@@ -111,21 +97,35 @@ def read_source_points(path: Path) -> list[tuple[float, float]]:
     return list(zip(numbers[0::2], numbers[1::2]))
 
 
-def transform_points(raw: Iterable[tuple[float, float]], source_width: int) -> list[dict[str, float]]:
-    source_center_x = source_width / 2
-    scale = (BASELINE_Y - TOP_LINE_Y) / (SOURCE_TOPLINE_Y - SOURCE_BASELINE_Y)
+def transform_points(raw: Iterable[tuple[float, float]]) -> list[dict[str, float]]:
+    points = list(raw)
+    if not points:
+        return []
+    scale_y = (BASELINE_Y - TOP_LINE_Y) / (SOURCE_TOPLINE_Y - SOURCE_BASELINE_Y)
+    min_x = min(x for x, _ in points)
+    max_x = max(x for x, _ in points)
+    source_center_x = (min_x + max_x) / 2
+    source_width = max_x - min_x
+    # The source writers did not all draw at the same screen X. Center each
+    # glyph independently, and shrink only exceptionally wide tracks to fit
+    # within the central 80% of the destination canvas.
+    scale_x = min(scale_y, MAX_GLYPH_WIDTH / source_width) if source_width > 0 else scale_y
     transformed = [
         {
-            "x": CANVAS_W / 2 + (x - source_center_x) * scale,
+            "x": CANVAS_W / 2 + (x - source_center_x) * scale_x,
             # Pyglet Y increases upward; canvas Y increases downward.
-            "y": TOP_LINE_Y + (SOURCE_TOPLINE_Y - y) * scale,
+            "y": TOP_LINE_Y + (SOURCE_TOPLINE_Y - y) * scale_y,
         }
-        for x, y in raw
+        for x, y in points
     ]
-    smoothed = smooth_points(transformed)
+    smoothed = resample(smooth_points(transformed), MAX_PATH_POINTS)
+    # Smoothing/resampling can move one extremum slightly. Recenter the final
+    # path so every imported bbox stays aligned to the cell center at x=300.
+    center_after_processing = (min(p["x"] for p in smoothed) + max(p["x"] for p in smoothed)) / 2
+    dx = CANVAS_W / 2 - center_after_processing
     return [
-        {"x": round1(p["x"]), "y": round1(p["y"])}
-        for p in resample(smoothed, MAX_PATH_POINTS)
+        {"x": round1(p["x"] + dx), "y": round1(p["y"])}
+        for p in smoothed
     ]
 
 
@@ -167,12 +167,14 @@ def convert(source: Path, output: Path) -> dict:
     report = {
         "source": "Skvayzer/russian_handwritings_tracked",
         "coordinate_transform": {
-            "x": "300 + (x - source_image_width/2) * 4",
+            "x": "center each glyph bbox at 300; scale up to 4, cap width at 480",
             "y": "200 + (250 - y) * 4",
             "source_guide_y": {"topLine": SOURCE_TOPLINE_Y, "baseline": SOURCE_BASELINE_Y},
+            "source_x_limits_with_tolerance": [SOURCE_X_MIN, SOURCE_X_MAX],
             "target_metrics": {"topLineY": TOP_LINE_Y, "baselineY": BASELINE_Y,
                                "canvasWidth": CANVAS_W, "canvasHeight": CANVAS_H},
         },
+        "filtered_out_of_box_points": [],
         "session_policy": "w_N_1..w_N_3 become variants _1.._3; w_N_4 is excluded",
         "excluded_source_folders": [],
         "writers": {},
@@ -202,11 +204,19 @@ def convert(source: Path, output: Path) -> dict:
                 continue
             try:
                 raw = read_source_points(sample)
-                if len(raw) < MIN_RAW_POINTS:
+                points = [(x, y) for x, y in raw if SOURCE_X_MIN <= x <= SOURCE_X_MAX]
+                filtered_count = len(raw) - len(points)
+                if filtered_count:
+                    report["filtered_out_of_box_points"].append({
+                        "file": f"{folder.name}/{sample.name}",
+                        "count": filtered_count,
+                        "reason": f"x outside [{SOURCE_X_MIN}, {SOURCE_X_MAX}] source-pixel window",
+                    })
+                if len(points) < MIN_RAW_POINTS:
                     report["skipped"].append({"file": f"{folder.name}/{sample.name}",
-                                              "reason": f"only {len(raw)} points; app minimum is {MIN_RAW_POINTS}"})
+                                              "reason": f"only {len(points)} in-box points; app minimum is {MIN_RAW_POINTS}"})
                     continue
-                path = transform_points(raw, source_window_width(sample))
+                path = transform_points(points)
                 anchors = auto_anchors(path, char)
                 if anchors is None:
                     report["skipped"].append({"file": f"{folder.name}/{sample.name}",
@@ -256,14 +266,18 @@ Coordinate mapping
 ------------------
 Source tracking uses Pyglet coordinates (origin bottom-left). Source y=250
 (upper green guide) maps to app topLineY=200; source y=200 (lower green guide)
-maps to app baselineY=400. The path is scaled by 4, centered horizontally,
-Y-inverted, lightly smoothed using the app's 3-point rule and rounded to 0.1.
-Anchors follow the app's current autoDetectAnchors rules. See
-conversion_report.json for details and per-session counts.
+maps to app baselineY=400. Each glyph's X bounding box is independently centered
+at x=300, rather than assuming every writer drew at the screen center. Horizontal
+scale is normally 4 and is reduced for exceptionally wide samples to fit the
+central 80% of the canvas. Source X points outside [80,560] (the writing guides
+[100,540] plus a 20 px tolerance) are filtered; this removed 9 obvious trailing
+points from w_9_1/Б. Y is inverted, paths are lightly smoothed with the app's
+3-point rule, and coordinates are rounded to 0.1. Anchors follow the app's
+current autoDetectAnchors rules. See conversion_report.json for exact counts.
 
 Limitation: source files do not encode pen-up events; a sample is one point
 sequence, so separately written strokes may be joined by an artificial
-segment. The app currently exports glyph JSON but has no JSON import flow.
+segment. The app can import the converted JSON from «Импорт / варианты».
 
 The source repository includes LICENSE.md; it is copied here as
 SOURCE_LICENSE.md. Keep this attribution and license with the converted data.
