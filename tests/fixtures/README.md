@@ -14,6 +14,6 @@ python tools/convert_tracked_handwriting.py \
   --output /tmp/russian_handwritings_json
 ```
 
-The converter does not alter the app or add a JSON import feature. Source data
-has no pen-up markers; see the README inside the archive for the conversion
-mapping and limitations.
+The app imports these JSON files from «Импорт / варианты». Source data has no
+pen-up markers; see the README inside the archive for the conversion mapping,
+per-glyph centering, out-of-box point filtering, and remaining limitations.
