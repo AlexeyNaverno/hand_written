@@ -43,7 +43,7 @@ ZIP-архивом в том же формате JSON, что и редакто�
 
 ## Архив готовых рукописных данных
 
-В репозитории и в GitHub Release приложен архив
+В репозитории и в GitHub Release **v1.7.1** приложен исправленный архив
 [`russian_handwritings_json.zip`](tests/fixtures/russian_handwritings_json.zip) —
 конвертированный набор образцов из проекта
 [Skvayzer/russian_handwritings_tracked](https://github.com/Skvayzer/russian_handwritings_tracked).
